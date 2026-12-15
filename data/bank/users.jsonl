@@ -1,0 +1,8 @@
+{"user_id":"U-01","name":"Investigator One","role":"l1_investigator","clearance":"standard","can_approve_close":false,"active":true}
+{"user_id":"U-02","name":"Investigator Two","role":"l1_investigator","clearance":"standard","can_approve_close":false,"active":true}
+{"user_id":"U-03","name":"Investigator Three","role":"l1_investigator","clearance":"standard","can_approve_close":false,"active":true}
+{"user_id":"U-04","name":"Senior Investigator","role":"l2_investigator","clearance":"restricted","can_approve_close":true,"active":true}
+{"user_id":"U-05","name":"Quality Checker","role":"quality_checker","clearance":"restricted","can_approve_close":true,"active":true}
+{"user_id":"U-06","name":"MLRO","role":"mlro","clearance":"mlro_only","can_approve_close":true,"active":true}
+{"user_id":"U-07","name":"Deputy MLRO","role":"mlro","clearance":"mlro_only","can_approve_close":true,"active":true}
+{"user_id":"U-08","name":"Branch Manager Creek","role":"branch_manager","clearance":"standard","can_approve_close":false,"active":true}
