@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (ignored by git).
+# The same account_id as ../platform.
+account_id = "123456789012"
+# The only IP that may call the API's load balancer: $(curl -s https://checkip.amazonaws.com)/32
+allowed_cidr = "203.0.113.7/32"

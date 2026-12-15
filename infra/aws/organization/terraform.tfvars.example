@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars (ignored by git).
+account_email = "you+aml@example.com"
