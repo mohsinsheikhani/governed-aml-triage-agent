@@ -1,0 +1,26 @@
+[project]
+name = "api"
+version = "0.1.0"
+description = "HTTP API for the AML alert-triage agent"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.168.0",
+    "openfga-sdk>=0.11.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "temporalio>=1.38.0",
+    "uvicorn>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

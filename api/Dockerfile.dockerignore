@@ -1,0 +1,7 @@
+# Used for `docker build -f api/Dockerfile .` (context is the repo root).
+**
+!pyproject.toml
+!uv.lock
+!api/pyproject.toml
+!api/src
+**/__pycache__
