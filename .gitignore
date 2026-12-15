@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.tfstate*
+terraform.tfvars
+.terraform/
+.pytest_cache/
+*.tfplan
+crash.log
+infra/aws/platform/build/
+*.egg-info/

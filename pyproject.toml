@@ -1,0 +1,31 @@
+[project]
+name = "aml-triage"
+version = "0.1.0"
+description = "AML alert-triage agent for a fictional UAE bank, on synthetic data"
+requires-python = ">=3.14"
+dependencies = [
+    "agent",
+    "api",
+    "httpx>=0.29.0",
+    "local-init",
+    "psycopg[binary]>=3.3.10",
+]
+
+[tool.uv.workspace]
+members = [
+    "api",
+    "agent",
+    "infra/local/init",
+]
+
+[tool.uv.sources]
+agent = { workspace = true }
+api = { workspace = true }
+local-init = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
