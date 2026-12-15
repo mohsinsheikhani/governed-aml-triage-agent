@@ -1,0 +1,14 @@
+# Used for `docker build -f infra/local/init/Dockerfile .` (context is the repo root).
+**
+!pyproject.toml
+!uv.lock
+!infra/local/init/pyproject.toml
+!infra/local/init/src
+!data/load.py
+!data/schema.sql
+!data/agent.sql
+!data/bank
+!infra/local/openfga/seed.py
+!infra/local/openfga/check.py
+!infra/local/openfga/model.json
+**/__pycache__

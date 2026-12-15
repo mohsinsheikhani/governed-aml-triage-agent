@@ -1,0 +1,192 @@
+# The whole local stack: `docker compose up -d`. Guide: infra/local/README.md. Configs are in infra/local/.
+# The project name keeps these containers and volumes apart from other compose projects on the machine.
+#
+# Start order: db -> db-setup (databases, Temporal schema) -> litellm, openfga-migrate -> openfga, temporal
+#              -> init (agent key, data, OpenFGA store, namespace) -> api, worker
+name: aml-triage
+
+# Container addresses for the API, the worker and init. They override the 127.0.0.1 addresses in .env,
+# which stay for running the API or the worker on the host.
+x-container-addresses: &container-addresses
+  DATABASE_URL: postgresql://aml:aml-local-only@db:5432/aml
+  LITELLM_URL: http://litellm:4000
+  TEMPORAL_ADDRESS: temporal:7233
+  OPENFGA_API_URL: http://openfga:8080
+  PYTHONUNBUFFERED: "1"
+
+x-openfga-datastore: &openfga-datastore
+  OPENFGA_DATASTORE_ENGINE: postgres
+  OPENFGA_DATASTORE_URI: postgres://aml:aml-local-only@db:5432/openfga?sslmode=disable
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: aml
+      POSTGRES_USER: aml
+      POSTGRES_PASSWORD: aml-local-only   # synthetic data, reachable from this machine only
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "aml", "-d", "aml"]
+      interval: 2s
+      retries: 30
+
+  # One-shot: create the litellm, openfga, temporal and temporal_visibility databases if missing,
+  # and bring Temporal's schemas up to date. Its image also has the Temporal CLI (see infra/local/README.md).
+  db-setup:
+    image: temporalio/admin-tools:1.32.3
+    environment: &temporal-db
+      SQL_HOST: db
+      SQL_USER: aml
+      SQL_PASSWORD: aml-local-only
+      POSTGRES_SEEDS: db
+      POSTGRES_USER: aml
+      POSTGRES_PWD: aml-local-only
+    entrypoint: ["sh", "/databases.sh"]
+    volumes:
+      - ./infra/local/init/databases.sh:/databases.sh:ro
+    depends_on:
+      db: {condition: service_healthy}
+
+  # Model gateway. Every model call goes through here, and only this container can reach AWS.
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.113.2
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file: [infra/local/litellm/.env]  # LITELLM_MASTER_KEY, not committed
+    user: "1000:1000"                     # your user id, so it can read ~/.aws (files are private to you)
+    environment:
+      LITELLM_DATABASE_URL: postgresql://aml:aml-local-only@db:5432/litellm
+      AWS_PROFILE: default
+      AWS_CONFIG_FILE: /aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      PRESIDIO_ANALYZER_API_BASE: http://presidio-analyzer:3000
+      PRESIDIO_ANONYMIZER_API_BASE: http://presidio-anonymizer:3000
+    volumes:
+      - ./infra/local/litellm/config.yaml:/app/config.yaml:ro
+      - ./infra/local/litellm/presidio-recognizers.json:/app/presidio-recognizers.json:ro
+      - ~/.aws:/aws:ro                    # the AWS access the agent itself does not have
+    ports: ["127.0.0.1:4000:4000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    depends_on:
+      db-setup: {condition: service_completed_successfully}
+      presidio-analyzer: {condition: service_started}
+      presidio-anonymizer: {condition: service_started}
+
+  # Prompt masking. Reachable only from LiteLLM, on the compose network.
+  presidio-analyzer:
+    image: mcr.microsoft.com/presidio-analyzer:2.2.361   # 2.2.362 hangs at start (its gunicorn 25.1.0 worker never boots)
+  presidio-anonymizer:
+    image: mcr.microsoft.com/presidio-anonymizer:2.2.361
+
+  # Fine-grained access. Stores live in Postgres (database openfga), so they survive restarts.
+  openfga-migrate:   # one-shot: create or update OpenFGA's tables
+    image: openfga/openfga:v1.23.1
+    command: ["migrate"]
+    environment: *openfga-datastore
+    depends_on:
+      db-setup: {condition: service_completed_successfully}
+
+  openfga:
+    image: openfga/openfga:v1.23.1
+    command: ["run", "--playground-enabled", "--playground-addr", "0.0.0.0:3000"]
+    environment: *openfga-datastore
+    ports:
+      - "127.0.0.1:8080:8080"   # HTTP API
+      - "127.0.0.1:3000:3000"   # playground
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
+      interval: 3s
+      retries: 30
+    depends_on:
+      openfga-migrate: {condition: service_completed_successfully}
+
+  # Durable workflow and human approval. The server keeps its state in Postgres (databases temporal and
+  # temporal_visibility), so a waiting approval survives restarts.
+  temporal:
+    image: temporalio/server:1.32.3
+    environment:
+      <<: *temporal-db
+      DB: postgres12
+      DB_PORT: "5432"
+    volumes:
+      - ./infra/local/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro   # the server needs the file
+    ports:
+      - "127.0.0.1:7233:7233"   # gRPC, for the worker and the API
+    healthcheck:   # the server's HTTP API listens on the container's address, not on 127.0.0.1
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://temporal:7243/api/v1/cluster-info"]
+      interval: 3s
+      retries: 40
+    depends_on:
+      db-setup: {condition: service_completed_successfully}
+
+  temporal-ui:
+    image: temporalio/ui:2.60.1
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "127.0.0.1:8233:8080"   # web UI
+    depends_on:
+      temporal: {condition: service_healthy}
+
+  # One-shot, safe to rerun: register the agent's key, load the data, seed OpenFGA, register the Temporal
+  # namespace. Each step skips what is already done. Code: infra/local/init/.
+  init:
+    build: {context: ., dockerfile: infra/local/init/Dockerfile}
+    image: aml-triage-init
+    env_file: [.env, infra/local/litellm/.env]   # the agent's key, and the master key to register it
+    environment: *container-addresses
+    volumes:
+      - ./data:/repo/data:ro
+      - ./infra/local/openfga:/repo/infra/local/openfga:ro
+    depends_on:
+      db: {condition: service_healthy}
+      litellm: {condition: service_healthy}
+      openfga: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+
+  api:
+    build: {context: ., dockerfile: api/Dockerfile}
+    image: aml-triage-api
+    env_file: [.env]
+    environment: *container-addresses
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json')"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      init: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      openfga: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+
+  # The agent's Temporal worker. It has the agent's virtual key, never the master key.
+  worker:
+    build: {context: ., dockerfile: agent/Dockerfile}
+    image: aml-triage-agent
+    env_file: [.env]
+    environment: *container-addresses
+    restart: unless-stopped
+    depends_on:
+      init: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      litellm: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+
+  # The kill switch, for an administrator. Same image as the worker, plus the master key.
+  # Not started by `up`: docker compose run --rm killswitch status | off | on --by U-06 --reason "..."
+  killswitch:
+    image: aml-triage-agent
+    profiles: ["admin"]
+    entrypoint: ["python", "-m", "src.killswitch"]
+    env_file: [.env, infra/local/litellm/.env]
+    environment: *container-addresses
+
+volumes:
+  pgdata:

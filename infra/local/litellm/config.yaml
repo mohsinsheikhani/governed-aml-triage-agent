@@ -1,0 +1,43 @@
+# The only place that knows which provider and model sit behind each name.
+# The agent asks for "triage-draft" or "policy-embed" and never holds AWS access.
+# Mounted into the LiteLLM container by docker-compose.yml.
+model_list:
+  - model_name: triage-draft
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-sonnet-4-6   # "eu." inference profile: runs in EU regions only
+      aws_region_name: eu-central-1
+  - model_name: policy-embed
+    litellm_params:
+      model: bedrock/cohere.embed-multilingual-v3
+      aws_region_name: eu-central-1
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY     # admin only; the agent gets a virtual key
+  database_url: os.environ/LITELLM_DATABASE_URL  # virtual keys and spend live here
+
+router_settings:
+  num_retries: 0          # one call is one call: the agent's budget is not spent on hidden retries
+
+# Both run on every request (default_on), and a key cannot switch them off.
+guardrails:
+  - guardrail_name: mask-pii
+    litellm_params:
+      guardrail: presidio
+      mode: pre_call                    # mask the prompt before it leaves for Bedrock
+      default_on: true
+      output_parse_pii: true            # put the real values back in the reply, for the investigator
+      presidio_ad_hoc_recognizers: /app/presidio-recognizers.json   # UAE formats Presidio does not know
+      pii_entities_config:              # listing entities also makes it fail closed if Presidio is down
+        PERSON: MASK
+        EMAIL_ADDRESS: MASK
+        IBAN_CODE: MASK
+        AE_IBAN: MASK
+        EMIRATES_ID: MASK
+        UAE_PHONE: MASK
+        TRADE_LICENCE: MASK
+  - guardrail_name: no-tools
+    litellm_params:
+      guardrail: tool_permission
+      mode: pre_call                    # refuse any request that offers the model a tool
+      default_on: true
+      default_action: deny              # no rules: every tool is denied

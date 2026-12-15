@@ -1,0 +1,26 @@
+[
+  {
+    "name": "uae_iban",
+    "supported_language": "en",
+    "supported_entity": "AE_IBAN",
+    "patterns": [{"name": "uae_iban", "regex": "\\bAE\\d{2}\\s?\\d{3}(?:\\s?\\d){16}\\b", "score": 0.9}]
+  },
+  {
+    "name": "emirates_id",
+    "supported_language": "en",
+    "supported_entity": "EMIRATES_ID",
+    "patterns": [{"name": "emirates_id", "regex": "\\b784-\\d{4}-\\d{7}-\\d\\b", "score": 0.9}]
+  },
+  {
+    "name": "uae_phone",
+    "supported_language": "en",
+    "supported_entity": "UAE_PHONE",
+    "patterns": [{"name": "uae_phone", "regex": "\\+971[\\s\\d-]{8,13}\\d", "score": 0.9}]
+  },
+  {
+    "name": "trade_licence",
+    "supported_language": "en",
+    "supported_entity": "TRADE_LICENCE",
+    "patterns": [{"name": "trade_licence", "regex": "\\bTL-\\d{6}\\b", "score": 0.9}]
+  }
+]

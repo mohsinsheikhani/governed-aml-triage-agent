@@ -1,0 +1,34 @@
+model
+  schema 1.1
+
+type user
+
+# An L1 investigation team, one per group of branches.
+type team
+  relations
+    define member: [user]
+
+# One emirate. The team assigned to it can view its cases.
+type region
+  relations
+    define assigned_team: [team]
+    define can_view: member from assigned_team
+
+# The whole bank. Approvers (users with can_approve_close) review closes on any alert, so they see every case.
+type bank
+  relations
+    define approver: [user]
+
+# One per alert. ID = alert ID. Region comes from the customer's branch.
+type case_folder
+  relations
+    define bank: [bank]
+    define region: [region]
+    define assignee: [user]
+    define can_view: assignee or can_view from region or approver from bank
+
+# A file inside a case folder. Access follows the folder.
+type document
+  relations
+    define parent: [case_folder]
+    define can_view: can_view from parent
